@@ -146,7 +146,7 @@
                         <td class="px-4 py-2">
                             {#if branch.public_url}
                                 <div class="flex items-center gap-2">
-                                    <span class="max-w-40 truncate font-mono text-xs text-muted-foreground" title={branch.public_url}>
+                                    <span class="max-w-40 truncate font-mono text-xs text-muted-foreground" title={branch.public_url} data-test="branch-public-url">
                                         {branch.public_url}
                                     </span>
                                     <Button size="sm" variant="ghost" onclick={() => copyLink(branch.public_url ?? '')}>

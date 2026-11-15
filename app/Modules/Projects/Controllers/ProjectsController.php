@@ -25,11 +25,27 @@ class ProjectsController extends Controller
     {
         Gate::authorize('viewAny', Project::class);
 
+        /** @var array{sort?: ?string, sort_dir?: ?string} $validated */
+        $validated = $request->validate([
+            'sort' => ['nullable', 'string', 'max:20'],
+            'sort_dir' => ['nullable', 'string', 'max:4'],
+        ]);
+
         $search = $request->query('search');
+
+        // Whitelist-сортировка (паттерн этапа 1); дефолт — обновление desc.
+        $sortDir = ($validated['sort_dir'] ?? null) === 'asc' ? 'asc' : 'desc';
+
+        $sortColumn = match ($validated['sort'] ?? null) {
+            'name' => 'name',
+            'client' => 'client_name',
+            default => 'updated_at',
+        };
 
         $query = Project::query()
             ->withCount('proposals')
-            ->orderByDesc('updated_at');
+            ->orderBy($sortColumn, $sortDir)
+            ->orderBy('id', $sortDir);
 
         if (is_string($search) && $search !== '') {
             $query->where(function ($q) use ($search) {
@@ -52,7 +68,11 @@ class ProjectsController extends Controller
 
         return Inertia::render('projects-index/ProjectsIndexPage', [
             'projects' => $projects,
-            'filters' => ['search' => $request->query('search')],
+            'filters' => [
+                'search' => $request->query('search'),
+                'sort' => $validated['sort'] ?? null,
+                'sort_dir' => $validated['sort_dir'] ?? null,
+            ],
         ]);
     }
 

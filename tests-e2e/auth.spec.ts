@@ -1,5 +1,9 @@
 import { expect, loginAs, test } from './helpers';
 
+// Оба теста сценария требуют анонимного старта: глобальная сессия
+// менеджера из storageState (globalSetup) здесь сбрасывается.
+test.use({ storageState: { cookies: [], origins: [] } });
+
 test('guest is redirected to login and can log in with synthetic manager', async ({
     page,
 }) => {

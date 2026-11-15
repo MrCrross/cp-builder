@@ -47,6 +47,7 @@ yarn-error.log
 # Playwright Test (tests-e2e)
 /playwright-report/
 /test-results/
+/tests-e2e/.auth/
 
 # Проектная документация (ADR, планы, ранбуки — локальные рабочие материалы)
 /docs/*

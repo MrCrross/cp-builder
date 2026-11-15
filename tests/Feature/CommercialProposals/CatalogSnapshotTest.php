@@ -160,3 +160,77 @@ it('keeps issued versions immutable: refresh requires a draft', function () {
 
     expect($proposal->mainVersion()->items()->sole()->unit_price)->toBe('100.00');
 });
+
+it('snapshots catalog image into draft rows and editor payload', function () {
+    $manager = snapshotUser('manager');
+    $image = 'catalog/'.str_repeat('a', 64).'.png';
+    $item = CatalogItem::factory()->create([
+        'name' => 'Клапан запорный',
+        'unit' => 'шт',
+        'price' => '3200.00',
+        'image' => $image,
+    ]);
+
+    $proposal = (new CreateDraftProposalAction)->execute($manager);
+    (new SaveDraftAction)->execute($proposal, snapshotDraftPayload(['items' => [linkedItem($item)]]));
+
+    $row = $proposal->draftOnBranch()->items()->sole();
+    expect($row->image)->toBe($image);
+
+    $this->actingAs($manager)
+        ->get(route('proposals.edit', $proposal))
+        ->assertInertia(fn ($page) => $page->where('proposal.draft.items.0.image', $image));
+});
+
+it('serves image paths from catalog search endpoint', function () {
+    $manager = snapshotUser('manager');
+    $image = 'catalog/'.str_repeat('b', 64).'.jpg';
+    CatalogItem::factory()->create(['name' => 'Насос циркуляционный', 'image' => $image]);
+
+    $response = $this->actingAs($manager)
+        ->get(route('catalog.items.search', ['q' => 'Насос']))
+        ->assertOk();
+
+    expect($response->json('items.0.image'))->toBe($image);
+});
+
+it('shows image change in diff and refreshes it into draft rows and payload', function () {
+    $manager = snapshotUser('manager');
+    $oldImage = 'catalog/'.str_repeat('c', 64).'.png';
+    $newImage = 'catalog/'.str_repeat('d', 64).'.png';
+
+    $item = CatalogItem::factory()->create(['name' => 'Задвижка', 'unit' => 'шт', 'price' => '100.00', 'image' => $oldImage]);
+
+    $proposal = (new CreateDraftProposalAction)->execute($manager);
+    (new SaveDraftAction)->execute($proposal, snapshotDraftPayload([
+        'sections' => [['type' => 'items', 'enabled' => true, 'payload' => ['title' => 'Позиции', 'items' => [linkedItem($item)]]]],
+    ]));
+
+    $item->forceFill(['image' => $newImage])->save();
+
+    $diff = app(DraftCatalogDiffAction::class)->execute($proposal)[0];
+    expect($diff['changed'])->toBeTrue()
+        ->and($diff['image']['current'])->toBe($oldImage)
+        ->and($diff['image']['catalog'])->toBe($newImage);
+
+    ['updated' => $updated] = app(RefreshDraftItemsFromCatalogAction::class)->execute($manager, $proposal);
+    expect($updated)->toBe(1);
+
+    $version = $proposal->draftOnBranch()->refresh();
+    expect($version->items()->sole()->image)->toBe($newImage)
+        ->and($version->sections()->sole()->payload['items'][0]['image'])->toBe($newImage);
+});
+
+it('keeps issued snapshot image after catalog image changes', function () {
+    $manager = snapshotUser('manager');
+    $oldImage = 'catalog/'.str_repeat('e', 64).'.png';
+    $item = CatalogItem::factory()->create(['name' => 'Фланец', 'unit' => 'шт', 'price' => '100.00', 'image' => $oldImage]);
+
+    $proposal = (new CreateDraftProposalAction)->execute($manager);
+    (new SaveDraftAction)->execute($proposal, snapshotDraftPayload(['items' => [linkedItem($item)]]));
+    (new IssueProposalAction)->execute($manager, $proposal);
+
+    $item->forceFill(['image' => null])->save();
+
+    expect($proposal->mainVersion()->items()->sole()->image)->toBe($oldImage);
+});

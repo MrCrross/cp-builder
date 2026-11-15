@@ -2,6 +2,8 @@
 
 use App\Models\User;
 use App\Modules\CommercialProposals\Actions\CreateDraftProposalAction;
+use App\Modules\CommercialProposals\Actions\ForkBranchAction;
+use App\Modules\CommercialProposals\Actions\IssueProposalAction;
 use App\Modules\CommercialProposals\Actions\SaveDraftAction;
 use App\Modules\CommercialProposals\Models\Proposal;
 use App\Modules\CommercialProposals\Models\ProposalTemplate;
@@ -169,6 +171,54 @@ it('previews drafts only for authenticated with policy', function () {
     $this->get(route('proposals.preview', $proposal))->assertRedirect(route('login'));
     $this->actingAs($viewer)->get(route('proposals.preview', $proposal))->assertOk();
     $this->actingAs($manager)->get(route('proposals.preview', $proposal))->assertOk();
+});
+
+it('sends no-store and renders draft content in preview', function () {
+    $manager = userWithRole('manager');
+
+    $proposal = (new CreateDraftProposalAction)->execute($manager);
+    (new SaveDraftAction)->execute($proposal, httpDraftPayload());
+
+    $response = $this->actingAs($manager)->get(route('proposals.preview', $proposal));
+
+    $response->assertOk();
+    expect($response->headers->get('Cache-Control'))->toContain('no-store');
+
+    $response->assertSee('КП через HTTP');
+});
+
+it('previews current version when branch has no draft', function () {
+    $manager = userWithRole('manager');
+
+    $proposal = (new CreateDraftProposalAction)->execute($manager);
+    (new SaveDraftAction)->execute($proposal, httpDraftPayload());
+    (new IssueProposalAction)->execute($manager, $proposal);
+
+    $this->actingAs($manager)
+        ->get(route('proposals.preview', $proposal))
+        ->assertOk()
+        ->assertSee('КП через HTTP');
+});
+
+it('previews the branch passed in query', function () {
+    $manager = userWithRole('manager');
+
+    $proposal = (new CreateDraftProposalAction)->execute($manager);
+    (new SaveDraftAction)->execute($proposal, httpDraftPayload());
+    (new IssueProposalAction)->execute($manager, $proposal);
+
+    $version = $proposal->branches()->sole()->currentVersion()->sole();
+    (new ForkBranchAction)->execute($manager, $proposal, 'feature', $version->id);
+
+    // Ветка из ?branch= резолвится по имени; несуществующая — 404.
+    $this->actingAs($manager)
+        ->get(route('proposals.preview', ['proposal' => $proposal, 'branch' => 'feature']))
+        ->assertOk()
+        ->assertSee('КП через HTTP');
+
+    $this->actingAs($manager)
+        ->get(route('proposals.preview', ['proposal' => $proposal, 'branch' => 'missing']))
+        ->assertNotFound();
 });
 
 it('manages templates with manage permission only', function () {

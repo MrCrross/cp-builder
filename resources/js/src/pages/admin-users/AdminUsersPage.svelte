@@ -66,7 +66,8 @@
             </DialogTrigger>
             <DialogContent>
                 <Form {...store.form()} resetOnSuccess options={{ preserveScroll: true }}>
-                    {#snippet children({ errors, processing })}
+                    {#snippet children(slotProps)}
+                        {@const { errors = {}, processing = false } = slotProps ?? {}}
                         <DialogTitle>Новый пользователь</DialogTitle>
                         <DialogDescription>
                             Пользователь получит письмо со ссылкой для
@@ -146,7 +147,8 @@
     {/if}
 
     <Form {...index.form()} class="flex max-w-sm gap-2">
-        {#snippet children({ processing })}
+        {#snippet children(slotProps)}
+                                        {@const { processing = false } = slotProps ?? {}}
             <Input
                 type="search"
                 name="q"
@@ -222,7 +224,8 @@
                                         {...resendInvite.form(user)}
                                         options={{ preserveScroll: true }}
                                     >
-                                        {#snippet children({ processing })}
+                                        {#snippet children(slotProps)}
+                                        {@const { processing = false } = slotProps ?? {}}
                                             <Button
                                                 type="submit"
                                                 variant="ghost"
@@ -251,7 +254,8 @@
                                         {...activate.form(user)}
                                         options={{ preserveScroll: true }}
                                     >
-                                        {#snippet children({ processing })}
+                                        {#snippet children(slotProps)}
+                                        {@const { processing = false } = slotProps ?? {}}
                                             <Button
                                                 type="submit"
                                                 variant="ghost"
@@ -296,7 +300,8 @@
                 options={{ preserveScroll: true }}
                 onSuccess={() => (editing = null)}
             >
-                {#snippet children({ errors, processing })}
+                {#snippet children(slotProps)}
+                        {@const { errors = {}, processing = false } = slotProps ?? {}}
                     <DialogTitle>Изменить пользователя</DialogTitle>
                     <DialogDescription>
                         {target.email}
@@ -372,7 +377,8 @@
                 options={{ preserveScroll: true }}
                 onSuccess={() => (deactivating = null)}
             >
-                {#snippet children({ processing })}
+                {#snippet children(slotProps)}
+                                        {@const { processing = false } = slotProps ?? {}}
                     <DialogTitle>Деактивировать пользователя?</DialogTitle>
                     <DialogDescription>
                         {target.name} ({target.email}) потеряет

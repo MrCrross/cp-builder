@@ -2,6 +2,7 @@
 
 namespace App\Modules\CommercialProposals\Requests;
 
+use App\Modules\CommercialProposals\Domain\ValueObjects\DesignSettings;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -45,6 +46,18 @@ class SaveProposalDraftRequest extends FormRequest
             'sections.*.type' => ['required', Rule::in(['items', 'stages', 'custom', 'table', 'license', 'price_badge'])],
             'sections.*.enabled' => ['boolean'],
             'sections.*.payload' => ['required', 'array'],
+            'design' => ['nullable', 'array'],
+            'design.colors' => ['nullable', 'array'],
+            'design.colors.header_bg' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'design.colors.footer_bg' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'design.colors.body_bg' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'design.colors.text' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'design.colors.heading' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'design.font' => ['nullable', Rule::in(DesignSettings::FONTS)],
+            'design.background_image' => ['nullable', 'array'],
+            'design.background_image.path' => ['nullable', 'string', 'max:500'],
+            'design.background_image.mode' => ['nullable', Rule::in(DesignSettings::BACKGROUND_MODES)],
+            'design.logo_align' => ['nullable', Rule::in(DesignSettings::LOGO_ALIGNS)],
             'lock_version' => ['required', 'integer', 'min:1'],
         ];
     }

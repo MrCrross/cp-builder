@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $name
  * @property string|null $description
  * @property string|null $unit
+ * @property string|null $image снапшот пути картинки справочника (превью в редакторе)
  * @property string $quantity_min
  * @property string $quantity_max
  * @property string $unit_price

@@ -47,6 +47,51 @@ it('lists projects for authenticated users with search and proposals count', fun
         );
 });
 
+it('sorts projects by whitelist fields with default updated_at desc', function () {
+    $manager = projectUser('manager');
+    $alpha = Project::factory()->create([
+        'name' => 'Альфа', 'client_name' => 'ООО «Зета»', 'created_by' => $manager->id,
+        'updated_at' => '2026-11-01 10:00:00',
+    ]);
+    $beta = Project::factory()->create([
+        'name' => 'Бета', 'client_name' => 'ООО «Альфа»', 'created_by' => $manager->id,
+        'updated_at' => '2026-11-03 10:00:00',
+    ]);
+
+    // Дефолт — updated_at desc.
+    $this->actingAs($manager)
+        ->get(route('projects.index'))
+        ->assertInertia(fn ($page) => $page
+            ->where('projects.data.0.id', $beta->id)
+            ->where('projects.data.1.id', $alpha->id)
+        );
+
+    $this->actingAs($manager)
+        ->get(route('projects.index', ['sort' => 'name', 'sort_dir' => 'asc']))
+        ->assertInertia(fn ($page) => $page
+            ->where('projects.data.0.id', $alpha->id)
+            ->where('projects.data.1.id', $beta->id)
+            ->where('filters.sort', 'name')
+            ->where('filters.sort_dir', 'asc')
+        );
+
+    // Клиент: ООО «Альфа» раньше ООО «Зета».
+    $this->actingAs($manager)
+        ->get(route('projects.index', ['sort' => 'client', 'sort_dir' => 'asc']))
+        ->assertInertia(fn ($page) => $page
+            ->where('projects.data.0.id', $beta->id)
+            ->where('projects.data.1.id', $alpha->id)
+        );
+
+    // Неизвестное поле — обновление desc (как дефолт).
+    $this->actingAs($manager)
+        ->get(route('projects.index', ['sort' => 'proposals_count']))
+        ->assertInertia(fn ($page) => $page
+            ->where('projects.data.0.id', $beta->id)
+            ->where('filters.sort', 'proposals_count')
+        );
+});
+
 it('shows project detail with its proposals', function () {
     $manager = projectUser('manager');
     $project = Project::factory()->create(['created_by' => $manager->id]);

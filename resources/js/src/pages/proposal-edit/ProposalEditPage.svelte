@@ -27,7 +27,10 @@
     import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/shared/ui/dropdown-menu';
     import {
         formatMoney,
+        defaultProposalDesign,
+        parseProposalDesign,
         type CatalogDiffEntry,
+        type ProposalDesign,
         type ProposalEditPayload,
         type ProposalItemInput,
         type ProposalSectionInput,
@@ -46,12 +49,16 @@
     } from './blocks';
     import SectionCard from './SectionCard.svelte';
     import VersionsPanel from './VersionsPanel.svelte';
+    import PreviewPanel from './PreviewPanel.svelte';
+    import PreviewModal from './PreviewModal.svelte';
+    import DesignPanel from './DesignPanel.svelte';
     import StagesBlock from './StagesBlock.svelte';
     import RichTextBlock from './RichTextBlock.svelte';
     import TableBlock from './TableBlock.svelte';
     import LicenseBlock from './LicenseBlock.svelte';
     import ItemsBlock from './ItemsBlock.svelte';
     import Plus from '@lucide/svelte/icons/plus';
+    import ExternalLink from '@lucide/svelte/icons/external-link';
 
     const proposal = $derived(page.props.proposal as ProposalEditPayload | null);
     const templates = $derived((page.props.templates as ProposalTemplateOption[]) ?? []);
@@ -60,6 +67,37 @@
 
     const canEdit = $derived(permissions.includes('proposals.update'));
     const canIssue = $derived(permissions.includes('proposals.issue'));
+
+    // Превью показывает СОХРАНЁННОЕ состояние. После сохранения сервер бампает
+    // lock_version — ловим это и перезагружаем iframe сменой src (query v).
+    let previewVersion = $state(0);
+    let previewModalOpen = $state(false);
+    $effect(() => {
+        const lock = proposal?.draft?.lock_version ?? 0;
+        if (lock > previewVersion) {
+            previewVersion = lock;
+        }
+    });
+
+    // preview_url уже содержит query (?branch=...) — добавляем v через URL, а
+    // не строковой конкатенацией: второй «?» ломал branch и давал 404 в iframe.
+    const previewSrc = $derived.by((): string | null => {
+        if (!proposal?.preview_url) {
+            return null;
+        }
+        const url = new URL(proposal.preview_url, 'http://preview.local');
+        url.searchParams.set('v', String(previewVersion));
+        return `${url.pathname}${url.search}`;
+    });
+
+    const previewTotalsLabel = $derived.by((): string | null => {
+        const min = proposal?.draft?.total_min ?? proposal?.current_version?.total_min ?? null;
+        const max = proposal?.draft?.total_max ?? proposal?.current_version?.total_max ?? null;
+        if (min === null || max === null) {
+            return null;
+        }
+        return min === max ? formatMoney(min) : `${formatMoney(min)} – ${formatMoney(max)}`;
+    });
 
     // -- Создание ------------------------------------------------------------
     let templateId: number | '' = $state('');
@@ -87,6 +125,7 @@
                                 name: String(item?.name ?? ''),
                                 description: typeof item?.description === 'string' ? item.description : null,
                                 unit: typeof item?.unit === 'string' ? item.unit : null,
+                                image: typeof item?.image === 'string' ? item.image : null,
                                 quantity_min: String(item?.quantity_min ?? '1'),
                                 quantity_max: String(item?.quantity_max ?? '1'),
                                 unit_price: String(item?.unit_price ?? '0.00'),
@@ -173,6 +212,7 @@
     let managerEmail = $state<string | null>(null);
     let managerPhone = $state<string | null>(null);
     let note = $state<string | null>(null);
+    let design = $state<ProposalDesign>(defaultProposalDesign());
     let projectId = $state<number | ''>('');
     let sections = $state<SectionRow[]>([]);
     /** Свёрнутость карточек по индексу секции. */
@@ -191,6 +231,7 @@
         managerEmail = draft.manager_email;
         managerPhone = draft.manager_phone;
         note = draft.note;
+        design = parseProposalDesign(draft.design);
         let parsed = draft.sections.map(parseSection);
         // Миграция legacy-черновиков: позиции лежали топ-уровнем — переносим
         // их в блок «Позиции» первым, дальше сохранится уже секцией.
@@ -385,6 +426,8 @@
             project_id: projectId === '' ? null : projectId,
             branch_id: proposal?.draft?.branch_id ?? null,
             lock_version: proposal?.draft?.lock_version ?? 1,
+            // Вложенный JSON-объект: Inertia сериализует как поле формы.
+            design: design as unknown as import('@inertiajs/core').FormDataConvertible,
             sections: sections.map((section) => ({
                 type: section.type,
                 enabled: section.enabled,
@@ -524,7 +567,6 @@
                 <Badge variant={proposal.status === 'issued' ? 'default' : 'secondary'}>
                     {proposal.status === 'draft' ? 'Черновик' : proposal.status === 'issued' ? 'Выпущено' : 'Архив'}
                 </Badge>
-                <Button variant="outline" href={proposal.preview_url ?? undefined} target="_blank">Просмотр</Button>
             </div>
         {/if}
     </div>
@@ -533,6 +575,20 @@
         <VersionsPanel {proposal} {canEdit} />
     {/if}
 
+    {#snippet previewButton()}
+        {#if proposal?.preview_url}
+            <Button variant="outline" href={proposal.preview_url} target="_blank" data-test="proposal-preview">
+                <ExternalLink class="size-4" />
+                Открыть КП
+            </Button>
+            <Button variant="outline" class="xl:hidden" onclick={() => (previewModalOpen = true)} data-test="proposal-preview-modal-open">
+                Превью КП
+            </Button>
+        {/if}
+    {/snippet}
+
+    <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <div class="min-w-0">
     {#if !proposal}
         <div class="flex max-w-md items-end gap-2">
             <div class="grid flex-1 gap-2">
@@ -559,6 +615,7 @@
                     и доступна для копирования в панели «Версии и ветки».
                 </p>
                 <div class="flex gap-2">
+                    {@render previewButton()}
                     {#if canEdit && proposal.status === 'issued'}
                         <Button onclick={createNewVersion}>
                             Новая версия
@@ -709,12 +766,19 @@
                                                     <td class="px-2 py-1">{formatMoney(entry.unit_price.catalog)}</td>
                                                 </tr>
                                             {/if}
+                                            {#if entry.image.current !== entry.image.catalog}
+                                                <tr class="border-b border-line last:border-0">
+                                                    <td class="px-2 py-1">Картинка (стр. {entry.position})</td>
+                                                    <td class="px-2 py-1">{entry.image.current ? 'есть' : 'нет'}</td>
+                                                    <td class="px-2 py-1">{entry.image.catalog ? 'есть' : 'нет'}</td>
+                                                </tr>
+                                            {/if}
                                         {/each}
                                         </tbody>
                                     </table>
                                 </div>
                                 <p class="mt-2 text-xs text-muted-foreground">
-                                    Применение заменит название, единицу и цену связанных строк на значения справочника
+                                    Применение заменит название, единицу, цену и картинку связанных строк на значения справочника
                                     и пересчитает суммы. Количества и описания не меняются.
                                 </p>
                             {/if}
@@ -800,7 +864,20 @@
                         class="rounded-md border border-line bg-background px-3 py-2 text-sm"></textarea>
                 </div>
 
+                {#if proposal}
+                    <div class="mt-8">
+                        <DesignPanel
+                            proposalId={proposal.id}
+                            branchId={proposal.draft?.branch_id ?? null}
+                            designImageUrl={proposal.design_image_url}
+                            {canEdit}
+                            bind:design
+                        />
+                    </div>
+                {/if}
+
                 <div class="mt-8 flex flex-wrap items-center gap-3">
+                    {@render previewButton()}
                     {#if canEdit}
                         <Button type="submit" disabled={processing} data-test="save-draft">
                             {processing ? 'Сохранение…' : 'Сохранить черновик'}
@@ -823,5 +900,11 @@
                 </div>
             {/snippet}
         </Form>
-    {/if}
+        {/if}
+        </div>
+        {#if previewSrc}
+            <PreviewPanel src={previewSrc} totals={previewTotalsLabel ?? '—'} />
+            <PreviewModal bind:open={previewModalOpen} src={previewSrc} totals={previewTotalsLabel ?? '—'} />
+        {/if}
+    </div>
 </div>

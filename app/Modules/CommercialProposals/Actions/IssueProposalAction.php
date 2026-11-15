@@ -5,6 +5,7 @@ namespace App\Modules\CommercialProposals\Actions;
 use App\Models\User;
 use App\Modules\CommercialProposals\Domain\Enums\ProposalStatus;
 use App\Modules\CommercialProposals\Domain\Enums\VersionState;
+use App\Modules\CommercialProposals\Domain\ValueObjects\DesignSettings;
 use App\Modules\CommercialProposals\Models\Proposal;
 use App\Modules\CommercialProposals\Models\ProposalBranch;
 use App\Modules\CommercialProposals\Models\ProposalVersion;
@@ -71,6 +72,7 @@ final class IssueProposalAction
 
             try {
                 $snapshot = $this->snapshotWithCopiedLogos($locked->id, $draft->version, $draft->branding_snapshot ?? [], $copiedPaths);
+                $designSnapshot = $this->designSnapshotWithCopiedBackground($locked->id, $draft->version, $draft->design, $copiedPaths);
 
                 if ($previousCurrent !== null && $previousCurrent->state === VersionState::Issued) {
                     $previousCurrent->fill(['state' => VersionState::Superseded]);
@@ -81,6 +83,7 @@ final class IssueProposalAction
                     'state' => VersionState::Issued,
                     'issued_at' => $issuedAt,
                     'branding_snapshot' => $snapshot,
+                    'design' => $designSnapshot,
                     'currency' => 'RUB',
                 ]);
                 $draft->save();
@@ -173,6 +176,43 @@ final class IssueProposalAction
     }
 
     /**
+     * Фоновое изображение дизайна копируется в каталог версии: замена/удаление
+     * файла после выпуска выпущенный документ не меняет (как логотипы §7.3).
+     * Без изображения дизайн снапшотится как есть.
+     *
+     * @param  array<string, mixed>|null  $design
+     * @param  list<string>  $copiedPaths
+     * @return array<string, mixed>|null
+     */
+    private function designSnapshotWithCopiedBackground(int $proposalId, int $version, ?array $design, array &$copiedPaths): ?array
+    {
+        $settings = DesignSettings::tryFrom($design);
+
+        if ($settings === null || $settings->backgroundPath === null) {
+            return $design;
+        }
+
+        $sourcePath = $settings->backgroundPath;
+
+        if (! Storage::disk('local')->exists($sourcePath)) {
+            // Файл утрачен: документ рендерится без фона, выпуск не блокируем.
+            $design['background_image']['path'] = null;
+
+            return $design;
+        }
+
+        $extension = pathinfo($sourcePath, PATHINFO_EXTENSION);
+        $targetPath = "proposals/{$proposalId}/v{$version}/background.{$extension}";
+
+        Storage::disk('local')->put($targetPath, Storage::disk('local')->get($sourcePath));
+        $copiedPaths[] = $targetPath;
+
+        $design['background_image']['path'] = $targetPath;
+
+        return $design;
+    }
+
+    /**
      * Криптографически случайный ≥256-bit token, base64url (план §9.3).
      */
     public static function generatePublicToken(): string
@@ -196,8 +236,9 @@ final class IssueProposalAction
             'manager_email' => $version->manager_email,
             'manager_phone' => $version->manager_phone,
             'note' => $version->note,
+            'design' => $version->design,
             'items' => $version->items()->get()->map(fn ($i) => $i->only([
-                'position', 'name', 'description', 'unit',
+                'position', 'name', 'description', 'unit', 'image',
                 'quantity_min', 'quantity_max', 'unit_price',
             ]))->all(),
             'sections' => $version->sections()->get()->map(fn ($s) => $s->only([

@@ -36,13 +36,13 @@ test('public views aggregate into the statistics dashboard', async ({
     await page.getByTestId('issue-proposal').click();
     await page.getByTestId('confirm-dialog-confirm').click();
 
-    const issuedPromise = page.waitForEvent('dialog');
-    const issuedDialog = await issuedPromise;
-    const alertMessage = issuedDialog.message();
-    await issuedDialog.accept(); // одноразовая ссылка
-
-    const publicUrl = /(http:\/\/[^\s]+)/.exec(alertMessage)?.[1];
-    expect(publicUrl).toBeTruthy();
+    // Постоянная публичная ссылка (одноразовых показов/alert нет) —
+    // забираем URL из панели версий, ждём появления main-ссылки.
+    const publicUrl = await page
+        .getByTestId('branch-public-url')
+        .first()
+        .getAttribute('title', { timeout: 30_000 });
+    expect(publicUrl).toMatch(/^http:\/\//);
 
     // -- Два просмотра публичного документа --------------------------------------
     await page.goto(publicUrl!);

@@ -24,6 +24,9 @@ Route::get('kp/{token}', [PublicProposalController::class, 'show'])
 Route::get('kp/{token}/logo/{kind}', [PublicProposalController::class, 'logo'])
     ->where('token', '[A-Za-z0-9_-]{20,}')
     ->name('kp.logo');
+Route::get('kp/{token}/design-image', [PublicProposalController::class, 'designImage'])
+    ->where('token', '[A-Za-z0-9_-]{20,}')
+    ->name('kp.design-image');
 Route::get('kp/{slug}', [PublicProposalController::class, 'showBySlug'])->name('kp.slug');
 
 Route::middleware(['auth'])->group(function () {
@@ -36,6 +39,11 @@ Route::middleware(['auth'])->group(function () {
     Route::get('proposals/{proposal}', [ProposalsController::class, 'edit'])->name('proposals.edit');
     Route::get('proposals/{proposal}/preview', [ProposalsController::class, 'preview'])->name('proposals.preview');
     Route::get('proposals/{proposal}/preview/logo/{kind}', [ProposalsController::class, 'previewLogo'])->name('proposals.preview.logo');
+    Route::get('proposals/{proposal}/preview/design-image', [ProposalsController::class, 'previewDesignImage'])->name('proposals.preview.design-image');
+    Route::post('proposals/{proposal}/design/background', [ProposalsController::class, 'uploadDesignBackground'])
+        ->middleware('throttle:branding.upload')
+        ->name('proposals.design.background.store');
+    Route::delete('proposals/{proposal}/design/background', [ProposalsController::class, 'deleteDesignBackground'])->name('proposals.design.background.destroy');
     Route::put('proposals/{proposal}/draft', [ProposalsController::class, 'update'])->name('proposals.update');
     Route::get('proposals/{proposal}/catalog-diff', [ProposalsController::class, 'catalogDiff'])->name('proposals.catalog-diff');
     Route::post('proposals/{proposal}/refresh-catalog', [ProposalsController::class, 'refreshCatalog'])->name('proposals.refresh-catalog');

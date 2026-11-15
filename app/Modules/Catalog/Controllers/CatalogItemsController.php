@@ -22,27 +22,49 @@ use Inertia\Response;
 class CatalogItemsController extends Controller
 {
     /**
-     * Список позиций: поиск по названию, фильтр по категории и активности,
-     * пагинация (план §11.4: поиск/пагинация справочника).
+     * Список позиций: поиск по названию, фильтр по категориям
+     * (category_ids[] — множественный выбор) и активности, whitelist-
+     * сортировка (name | price | category), пагинация (план §11.4).
      */
     public function index(Request $request): Response
     {
         Gate::authorize('viewAny', CatalogItem::class);
 
+        /** @var array{category_ids?: array<int, mixed>, sort?: ?string, sort_dir?: ?string} $validated */
+        $validated = $request->validate([
+            'category_ids' => ['sometimes', 'array'],
+            'category_ids.*' => ['integer', 'exists:catalog_categories,id'],
+            'sort' => ['nullable', 'string', 'max:20'],
+            'sort_dir' => ['nullable', 'string', 'max:4'],
+        ]);
+
+        $categoryIds = array_map('intval', $validated['category_ids'] ?? []);
+
         $search = $request->query('search');
-        $categoryId = $request->query('category_id');
         $active = $request->query('active');
+
+        // Whitelist-сортировка (паттерн этапа 1). Цена — канонический
+        // decimal с фиксированным scale, лексикографический порядок совпадает
+        // с числовым. Категория — по category_id (NULL уходят в конец asc).
+        $sortDir = ($validated['sort_dir'] ?? null) === 'desc' ? 'desc' : 'asc';
+
+        $sortColumn = match ($validated['sort'] ?? null) {
+            'price' => 'price',
+            'category' => 'category_id',
+            default => 'name',
+        };
 
         $query = CatalogItem::query()
             ->with('category:id,name')
-            ->orderBy('name');
+            ->orderBy($sortColumn, $sortDir)
+            ->orderBy('id', $sortDir);
 
         if (is_string($search) && $search !== '') {
             $query->where('name', 'like', "%{$search}%");
         }
 
-        if (is_numeric($categoryId)) {
-            $query->where('category_id', (int) $categoryId);
+        if (count($categoryIds) > 0) {
+            $query->whereIn('category_id', $categoryIds);
         }
 
         if ($active === '0' || $active === '1') {
@@ -79,8 +101,10 @@ class CatalogItemsController extends Controller
             'items' => $items,
             'filters' => [
                 'search' => $request->query('search'),
-                'category_id' => $request->query('category_id'),
+                'category_ids' => $categoryIds,
                 'active' => $request->query('active'),
+                'sort' => $validated['sort'] ?? null,
+                'sort_dir' => $validated['sort_dir'] ?? null,
             ],
         ]);
     }
@@ -129,6 +153,7 @@ class CatalogItemsController extends Controller
                 'description' => $item->description,
                 'unit' => $item->unit,
                 'price' => $item->price,
+                'image' => $item->image,
                 'category' => $item->category?->name,
                 'properties' => $item->properties ?? [],
             ]);

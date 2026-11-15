@@ -31,6 +31,7 @@ use Illuminate\Support\Carbon;
  * @property string $total_min
  * @property string $total_max
  * @property array<string, mixed> $branding_snapshot
+ * @property array<string, mixed>|null $design
  * @property int $lock_version
  * @property int $created_by
  * @property Carbon|null $issued_at
@@ -54,6 +55,7 @@ class ProposalVersion extends Model
         return [
             'state' => VersionState::class,
             'branding_snapshot' => 'array',
+            'design' => 'array',
             'issued_at' => 'datetime',
             'lock_version' => 'integer',
             'total_min' => 'decimal:2',

@@ -61,7 +61,8 @@ final class RefreshDraftItemsFromCatalogAction
 
                 $changed = $item->name !== $snapshot->name
                     || (string) $item->unit !== (string) $snapshot->unit
-                    || $item->unit_price !== $snapshot->price;
+                    || $item->unit_price !== $snapshot->price
+                    || (string) $item->image !== (string) $snapshot->image;
 
                 if (! $changed) {
                     continue;
@@ -74,6 +75,7 @@ final class RefreshDraftItemsFromCatalogAction
                 $item->fill([
                     'name' => $snapshot->name,
                     'unit' => $snapshot->unit,
+                    'image' => $snapshot->image,
                     'unit_price' => $price->toDecimalString(),
                     'amount_min' => Money::lineAmount($quantityMin->toDecimalString(), $price)->toDecimalString(),
                     'amount_max' => Money::lineAmount($quantityMax->toDecimalString(), $price)->toDecimalString(),
@@ -107,13 +109,15 @@ final class RefreshDraftItemsFromCatalogAction
 
                         if (($row['name'] ?? null) === $snapshot->name
                             && ($row['unit'] ?? null) === (string) $snapshot->unit
-                            && (string) ($row['unit_price'] ?? '') === (string) $snapshot->unit_price) {
+                            && (string) ($row['unit_price'] ?? '') === (string) $snapshot->unit_price
+                            && (string) ($row['image'] ?? '') === (string) $snapshot->image) {
                             continue;
                         }
 
                         $row['name'] = $snapshot->name;
                         $row['unit'] = $snapshot->unit;
                         $row['unit_price'] = $snapshot->unit_price;
+                        $row['image'] = $snapshot->image;
                         $rows[$i] = $row;
                         $dirty = true;
                     }

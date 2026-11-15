@@ -4,6 +4,7 @@
     import { confirmDialog } from '@/shared/ui/confirm-dialog';
     import { Input } from '@/shared/ui/input';
     import InputError from '@/shared/ui/InputError.svelte';
+    import { image as catalogItemImage } from '@/routes/catalog/items';
     import { lineAmount } from './blocks';
     import CatalogPickerModal from './CatalogPickerModal.svelte';
     import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -34,7 +35,7 @@
     });
 
     function addItem() {
-        items = [...items, { catalog_item_id: null, name: '', description: null, unit: 'ч', quantity_min: '1', quantity_max: '1', unit_price: '0.00' }];
+        items = [...items, { catalog_item_id: null, name: '', description: null, unit: 'ч', image: null, quantity_min: '1', quantity_max: '1', unit_price: '0.00' }];
     }
 
     function pickItems(options: CatalogItemOption[]) {
@@ -43,6 +44,7 @@
             name: option.name,
             description: option.description,
             unit: option.unit ?? 'шт',
+            image: option.image,
             quantity_min: '1',
             quantity_max: '1',
             unit_price: option.price,
@@ -50,6 +52,12 @@
         // Единственный пустой placeholder-ряд заменяем выбранным, а не дублируем.
         const onlyPlaceholder = items.length === 1 && items[0].name.trim() === '';
         items = onlyPlaceholder ? picked : [...items, ...picked];
+    }
+
+    /** Картинки каталога — через авторизованный маршрут (паттерн CatalogPage). */
+    function imageUrl(path: string): string {
+        if (/^https?:\/\//.test(path)) return path;
+        return catalogItemImage.url({ query: { path } });
     }
 
     async function removeItem(index: number) {
@@ -89,6 +97,7 @@
         <table class="w-full text-sm">
             <thead>
             <tr class="border-b border-line text-left text-muted-foreground">
+                <th class="w-12 px-3 py-2 font-medium"></th>
                 <th class="px-3 py-2 font-medium">Название</th>
                 <th class="w-20 px-3 py-2 font-medium">Ед.</th>
                 <th class="w-24 px-3 py-2 font-medium">Мин</th>
@@ -100,14 +109,19 @@
             <tbody>
             {#each items as item, index (index)}
                 <tr class="border-b border-line last:border-0">
+                    <td class="px-3 py-2 align-middle">
+                        {#if item.image}
+                            <img src={imageUrl(item.image)} alt="" class="size-9 rounded-md border border-line object-cover" data-test="item-image" />
+                        {/if}
+                    </td>
                     <td class="px-3 py-2">
-                        <Input bind:value={item.name} placeholder="Название работы" aria-label="Название позиции {index + 1}" aria-invalid={Boolean(errors[`items.${index}.name`])} data-test="item-name" disabled={!canEdit} />
+                        <Input bind:value={item.name} placeholder="Название работы" aria-label="Название позиции {index + 1}" aria-invalid={Boolean(errors[`items.${index}.name`])} data-test="item-name" disabled={!canEdit || item.catalog_item_id !== null} title={item.catalog_item_id ? 'Название и единица берутся из справочника' : undefined} />
                         {#if item.catalog_item_id}
                             <span class="mt-1 inline-block rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">из справочника</span>
                         {/if}
                         <InputError message={errors[`items.${index}.name`]} />
                     </td>
-                    <td class="px-3 py-2"><Input bind:value={item.unit} aria-label="Единица позиции {index + 1}" disabled={!canEdit} /></td>
+                    <td class="px-3 py-2"><Input bind:value={item.unit} aria-label="Единица позиции {index + 1}" disabled={!canEdit || item.catalog_item_id !== null} title={item.catalog_item_id ? 'Название и единица берутся из справочника' : undefined} /></td>
                     <td class="px-3 py-2">
                         <Input bind:value={item.quantity_min} inputmode="decimal" aria-label="Минимальное количество позиции {index + 1}" aria-invalid={Boolean(errors[`items.${index}.quantity_min`])} disabled={!canEdit} />
                         <InputError message={errors[`items.${index}.quantity_min`]} />

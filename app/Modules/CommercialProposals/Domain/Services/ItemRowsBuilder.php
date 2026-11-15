@@ -16,7 +16,7 @@ use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
  * из items-блоков шаблона).
  *
  * @phpstan-type ItemRowInput array{name: string, description?: ?string, unit?: ?string, quantity_min: string, quantity_max: string, unit_price: string, catalog_item_id?: ?int}
- * @phpstan-type ItemRow array{catalog_item_id: int|null, name: string, description: ?string, unit: ?string, quantity_min: string, quantity_max: string, unit_price: string, amount_min: string, amount_max: string}
+ * @phpstan-type ItemRow array{catalog_item_id: int|null, name: string, description: ?string, unit: ?string, image: ?string, quantity_min: string, quantity_max: string, unit_price: string, amount_min: string, amount_max: string}
  */
 final class ItemRowsBuilder
 {
@@ -67,6 +67,9 @@ final class ItemRowsBuilder
                 'name' => $name,
                 'description' => $row['description'] ?? null,
                 'unit' => $row['unit'] ?? null,
+                // Картинка — только из справочника: клиентское значение
+                // игнорируем, снапшот берём с серверной стороны.
+                'image' => $catalogItemId !== null ? $catalog[$catalogItemId]->image : null,
                 'quantity_min' => $quantityMin->toDecimalString(),
                 'quantity_max' => $quantityMax->toDecimalString(),
                 'unit_price' => $price->toDecimalString(),

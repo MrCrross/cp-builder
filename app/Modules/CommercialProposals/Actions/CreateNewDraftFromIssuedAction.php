@@ -58,6 +58,7 @@ final class CreateNewDraftFromIssuedAction
                 'note' => $source->note,
                 'total_min' => $source->total_min,
                 'total_max' => $source->total_max,
+                'design' => $source->design,
                 'branding_snapshot' => app(BrandingSnapshotPort::class)->current()->toArray(),
                 'created_by' => $actor->id,
             ]);

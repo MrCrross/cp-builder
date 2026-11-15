@@ -4,6 +4,7 @@ namespace App\Modules\CommercialProposals\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\CommercialProposals\Domain\Enums\ProposalStatus;
+use App\Modules\CommercialProposals\Domain\ValueObjects\DesignSettings;
 use App\Modules\CommercialProposals\Models\Proposal;
 use App\Modules\CommercialProposals\Models\ProposalBranch;
 use App\Modules\CommercialProposals\Models\ProposalVersion;
@@ -66,6 +67,27 @@ class PublicProposalController extends Controller
 
         return $disk->response((string) $logo['path'], null, [
             'Content-Type' => $logo['mime'] ?? 'application/octet-stream',
+            'Cache-Control' => 'private, max-age=86400',
+        ]);
+    }
+
+    /**
+     * Фон оформления из design версии: оригиналы на приватном диске,
+     * наружу отдаётся только файл, зафиксированный в выпуске (как logo).
+     */
+    public function designImage(string $token): Response
+    {
+        [, , $version] = $this->resolve($token);
+
+        $settings = DesignSettings::tryFrom($version->design);
+
+        if ($settings === null || $settings->backgroundPath === null
+            || ! Storage::disk('local')->exists($settings->backgroundPath)
+        ) {
+            throw new NotFoundHttpException;
+        }
+
+        return Storage::disk('local')->response($settings->backgroundPath, null, [
             'Cache-Control' => 'private, max-age=86400',
         ]);
     }

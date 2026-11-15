@@ -28,6 +28,7 @@ export interface CatalogItemOption {
     description: string | null;
     unit: string | null;
     price: string;
+    image: string | null;
     category: string | null;
     properties?: { name: string; value: string }[];
 }

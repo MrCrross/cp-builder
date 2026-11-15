@@ -17,7 +17,7 @@ final class DraftCatalogDiffAction
     ) {}
 
     /**
-     * @return list<array{position: int, catalog_item_id: int, name: array{current: string, catalog: string}, unit: array{current: ?string, catalog: ?string}, unit_price: array{current: string, catalog: string}, changed: bool}>
+     * @return list<array{position: int, catalog_item_id: int, name: array{current: string, catalog: string}, unit: array{current: ?string, catalog: ?string}, unit_price: array{current: string, catalog: string}, image: array{current: ?string, catalog: ?string}, changed: bool}>
      */
     public function execute(Proposal $proposal, ?int $branchId = null): array
     {
@@ -50,11 +50,13 @@ final class DraftCatalogDiffAction
                 'name' => ['current' => $item->name, 'catalog' => $snapshot->name],
                 'unit' => ['current' => $item->unit, 'catalog' => $snapshot->unit],
                 'unit_price' => ['current' => $item->unit_price, 'catalog' => $snapshot->price],
+                'image' => ['current' => $item->image, 'catalog' => $snapshot->image],
             ];
 
             $changed = $item->name !== $snapshot->name
                 || (string) $item->unit !== (string) $snapshot->unit
-                || $item->unit_price !== $snapshot->price;
+                || $item->unit_price !== $snapshot->price
+                || (string) $item->image !== (string) $snapshot->image;
 
             $diff[] = [
                 'position' => $item->position,

@@ -4,6 +4,7 @@ import Label from './SelectLabel.svelte';
 import Item from './SelectItem.svelte';
 import Content from './SelectContent.svelte';
 import Trigger from './SelectTrigger.svelte';
+import Value from './SelectValue.svelte';
 import Separator from './SelectSeparator.svelte';
 import ScrollDownButton from './SelectScrollDownButton.svelte';
 import ScrollUpButton from './SelectScrollUpButton.svelte';
@@ -17,6 +18,7 @@ export {
 	Item,
 	Content,
 	Trigger,
+	Value,
 	Separator,
 	ScrollDownButton,
 	ScrollUpButton,
@@ -29,6 +31,7 @@ export {
 	Item as SelectItem,
 	Content as SelectContent,
 	Trigger as SelectTrigger,
+	Value as SelectValue,
 	Separator as SelectSeparator,
 	ScrollDownButton as SelectScrollDownButton,
 	ScrollUpButton as SelectScrollUpButton,

@@ -13,5 +13,6 @@ final readonly class CatalogItemSnapshot
         public string $name,
         public ?string $unit,
         public string $price,
+        public ?string $image,
     ) {}
 }

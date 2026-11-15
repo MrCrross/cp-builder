@@ -24,13 +24,14 @@ final class CatalogItemLookup implements CatalogItemLookupPort
 
         return CatalogItem::query()
             ->whereIn('id', $ids)
-            ->get(['id', 'name', 'unit', 'price'])
+            ->get(['id', 'name', 'unit', 'price', 'image'])
             ->mapWithKeys(fn (CatalogItem $item): array => [
                 $item->id => new CatalogItemSnapshot(
                     id: $item->id,
                     name: $item->name,
                     unit: $item->unit,
                     price: $item->price,
+                    image: $item->image,
                 ),
             ])
             ->all();

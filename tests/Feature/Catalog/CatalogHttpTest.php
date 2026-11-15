@@ -49,10 +49,63 @@ it('lists categories and items with filters and pagination', function () {
         ->assertInertia(fn ($page) => $page->has('items.data', 2));
 
     $this->actingAs($manager)
-        ->get(route('catalog.index', ['category_id' => $category->id]))
+        ->get(route('catalog.index', ['category_ids' => [$category->id]]))
         ->assertInertia(fn ($page) => $page
             ->has('items.data', 2)
             ->where('items.data.0.category.name', 'Разработка')
+        );
+});
+
+it('sorts items by whitelist fields with fallback to name', function () {
+    $manager = catalogUser('manager');
+    $cheap = CatalogItem::factory()->create(['name' => 'Б позиция', 'price' => '10.00']);
+    $expensive = CatalogItem::factory()->create(['name' => 'А позиция', 'price' => '30.00']);
+    $middle = CatalogItem::factory()->create(['name' => 'В позиция', 'price' => '20.00']);
+
+    // Дефолт — название asc; неизвестное поле сортировки откатывается на него.
+    $this->actingAs($manager)
+        ->get(route('catalog.index'))
+        ->assertInertia(fn ($page) => $page
+            ->where('items.data.0.name', 'А позиция')
+            ->where('items.data.1.name', 'Б позиция')
+            ->where('items.data.2.name', 'В позиция')
+        );
+
+    // Неизвестное поле откатывается на сортировку по имени, направление
+    // сохраняется (паттерн этапа 1).
+    $this->actingAs($manager)
+        ->get(route('catalog.index', ['sort' => 'unknown;drop table', 'sort_dir' => 'desc']))
+        ->assertInertia(fn ($page) => $page
+            ->where('items.data.0.name', 'В позиция')
+            ->where('filters.sort', 'unknown;drop table')
+        );
+
+    // Цена: decimal канонический (фиксированный scale) — порядок числовой.
+    $this->actingAs($manager)
+        ->get(route('catalog.index', ['sort' => 'price', 'sort_dir' => 'desc']))
+        ->assertInertia(fn ($page) => $page
+            ->where('items.data.0.id', $expensive->id)
+            ->where('items.data.1.id', $middle->id)
+            ->where('items.data.2.id', $cheap->id)
+            ->where('filters.sort', 'price')
+            ->where('filters.sort_dir', 'desc')
+        );
+
+    // Категория — по category_id (NULL-категории в порядке NULL различаются
+    // между sqlite и pgsql, поэтому в выборке их нет).
+    $first = CatalogCategory::factory()->create();
+    $second = CatalogCategory::factory()->create();
+    $third = CatalogCategory::factory()->create();
+    $cheap->update(['category_id' => $second->id]);
+    $expensive->update(['category_id' => $first->id]);
+    $middle->update(['category_id' => $third->id]);
+
+    $this->actingAs($manager)
+        ->get(route('catalog.index', ['sort' => 'category']))
+        ->assertInertia(fn ($page) => $page
+            ->where('items.data.0.id', $expensive->id)
+            ->where('items.data.1.id', $cheap->id)
+            ->where('items.data.2.id', $middle->id)
         );
 });
 

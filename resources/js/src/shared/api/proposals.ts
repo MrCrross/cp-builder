@@ -17,11 +17,29 @@ export interface ProposalListItem {
     updated_at: string | null;
 }
 
+export type ProposalSortField =
+    | 'number'
+    | 'title'
+    | 'status'
+    | 'total'
+    | 'updated_at';
+
+export type SortDirection = 'asc' | 'desc';
+
+export interface ProposalIndexFilters {
+    status?: string;
+    search_product?: string;
+    search_number?: string;
+    sort?: ProposalSortField;
+    sort_dir?: SortDirection;
+}
+
 export interface ProposalItemInput {
     catalog_item_id: number | null;
     name: string;
     description: string | null;
     unit: string | null;
+    image?: string | null;
     quantity_min: string;
     quantity_max: string;
     unit_price: string;
@@ -34,6 +52,66 @@ export type SectionType =
     | 'table'
     | 'license'
     | 'price_badge';
+
+/** Настройки оформления публичного документа (этап 6). null-поля цветов = тема по умолчанию. */
+export type ProposalDesignFont = 'system' | 'onest' | 'serif';
+export type ProposalDesignBackgroundMode = 'cover' | 'repeat' | 'center';
+export type ProposalDesignLogoAlign = 'left' | 'center' | 'right';
+
+export interface ProposalDesignColors {
+    header_bg: string | null;
+    footer_bg: string | null;
+    body_bg: string | null;
+    text: string | null;
+    heading: string | null;
+}
+
+export interface ProposalDesign {
+    colors: ProposalDesignColors;
+    font: ProposalDesignFont;
+    background_image: { path: string | null; mode: ProposalDesignBackgroundMode };
+    logo_align: ProposalDesignLogoAlign;
+}
+
+export function defaultProposalDesign(): ProposalDesign {
+    return {
+        colors: { header_bg: null, footer_bg: null, body_bg: null, text: null, heading: null },
+        font: 'system',
+        background_image: { path: null, mode: 'cover' },
+        logo_align: 'left',
+    };
+}
+
+/** Защитный разбор пейлоада (сервер валидирует VO, фронт только отображает). */
+export function parseProposalDesign(raw: unknown): ProposalDesign {
+    const fallback = defaultProposalDesign();
+    if (typeof raw !== 'object' || raw === null) {
+        return fallback;
+    }
+    const input = raw as Record<string, unknown>;
+    const colors = (typeof input.colors === 'object' && input.colors !== null ? input.colors : {}) as Record<string, unknown>;
+    const background = (typeof input.background_image === 'object' && input.background_image !== null ? input.background_image : {}) as Record<string, unknown>;
+    const color = (key: keyof ProposalDesignColors): string | null =>
+        typeof colors[key] === 'string' ? (colors[key] as string) : null;
+    const font = input.font;
+    const mode = background.mode;
+    const align = input.logo_align;
+    return {
+        colors: {
+            header_bg: color('header_bg'),
+            footer_bg: color('footer_bg'),
+            body_bg: color('body_bg'),
+            text: color('text'),
+            heading: color('heading'),
+        },
+        font: font === 'onest' || font === 'serif' ? font : 'system',
+        background_image: {
+            path: typeof background.path === 'string' ? background.path : null,
+            mode: mode === 'repeat' || mode === 'center' ? mode : 'cover',
+        },
+        logo_align: align === 'center' || align === 'right' ? align : 'left',
+    };
+}
 
 export interface ProposalSectionInput {
     type: SectionType;
@@ -58,6 +136,7 @@ export interface ProposalDraftData {
     total_max: string;
     items: ProposalItemInput[];
     sections: ProposalSectionInput[];
+    design: ProposalDesign | null;
 }
 
 export interface ProposalVersionData {
@@ -91,6 +170,8 @@ export interface ProposalEditPayload {
     /** Публичный URL основной ссылки; null — ссылки нет или токен старой ссылки не хранился (нужен rotate). */
     public_url: string | null;
     preview_url: string | null;
+    /** Авторизованный URL фона документа (превью в редакторе); null — фона нет. */
+    design_image_url: string | null;
     active_branch: string | null;
     branches: ProposalBranchData[];
     versions: ProposalVersionListItem[];
@@ -127,6 +208,7 @@ export interface CatalogDiffEntry {
     name: { current: string; catalog: string };
     unit: { current: string | null; catalog: string | null };
     unit_price: { current: string; catalog: string };
+    image: { current: string | null; catalog: string | null };
     changed: boolean;
 }
 

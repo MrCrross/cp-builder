@@ -1,10 +1,33 @@
 @php
+    use App\Modules\CommercialProposals\Domain\ValueObjects\DesignSettings;
     use App\Modules\CommercialProposals\Domain\ValueObjects\Money;
     use App\Modules\CommercialProposals\Support\EditorJsRenderer;
 
     /** @var \App\Modules\CommercialProposals\Models\ProposalVersion $version */
     /** @var \App\Modules\CommercialProposals\Models\Proposal $proposal */
     $branding = $version->branding_snapshot ?? [];
+
+    // Оформление документа (этап 6): только валидированные VO-значения;
+    // null-поля = тема по умолчанию.
+    $design = DesignSettings::tryFrom($version->design);
+    $designBgUrl = null;
+    if ($design !== null && $design->backgroundPath !== null) {
+        if (! empty($publicToken)) {
+            $designBgUrl = route('kp.design-image', ['token' => $publicToken]);
+        } elseif (! empty($internalPreview ?? false)) {
+            $designBgUrl = route('proposals.preview.design-image', ['proposal' => $proposal, 'branch' => $previewBranch ?? null]);
+        }
+    }
+    $designBgStyle = '';
+    if ($designBgUrl !== null) {
+        $designBgStyle = match ($design->backgroundMode) {
+            'repeat' => 'background-image: url(\''.$designBgUrl.'\'); background-repeat: repeat; background-size: auto;',
+            'center' => 'background-image: url(\''.$designBgUrl.'\'); background-repeat: no-repeat; background-position: center; background-size: auto;',
+            default => 'background-image: url(\''.$designBgUrl.'\'); background-repeat: no-repeat; background-position: center; background-size: cover;',
+        };
+    }
+    $designHeadPad = $design !== null && $design->colors['header_bg'] !== null ? ' padding: 20px 24px;' : '';
+    $designFootPad = $design !== null && $design->colors['footer_bg'] !== null ? ' padding: 16px 24px;' : '';
     $items = $version->items;
     $sections = $version->sections->filter(fn ($s) => $s->enabled);
 
@@ -116,14 +139,34 @@
     <style>
         :root {
             --ink: #202621; --muted: #626B64; --line: #D7DDD5; --surface: #FCFCFA;
+            @foreach(($design?->toCssVariables() ?? []) as $name => $value)
+                {{ $name }}: {{ $value }};
+            @endforeach
         }
+        @if($design !== null && $design->font === 'onest')
+        @font-face {
+            font-family: 'Onest'; font-style: normal; font-weight: 400 700; font-display: swap;
+            src: url('{{ Vite::asset('resources/fonts/onest/onest-4.woff2') }}') format('woff2');
+            unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+        }
+        @font-face {
+            font-family: 'Onest'; font-style: normal; font-weight: 400 700; font-display: swap;
+            src: url('{{ Vite::asset('resources/fonts/onest/onest-5.woff2') }}') format('woff2');
+            unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+        }
+        @endif
         * { box-sizing: border-box; }
         body {
-            margin: 0; background: var(--surface); color: var(--ink);
-            font-family: 'Onest', system-ui, sans-serif; line-height: 1.55;
+            margin: 0; background-color: var(--doc-body-bg, var(--surface)); color: var(--doc-text, var(--ink));
+            font-family: var(--doc-font, 'Onest', system-ui, sans-serif); line-height: 1.55;
         }
+        h1, h2, h3 { color: var(--doc-heading, inherit); }
         .sheet { max-width: 900px; margin: 0 auto; padding: 48px 32px 64px; }
-        header.doc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; border-bottom: 2px solid var(--ink); padding-bottom: 20px; }
+        header.doc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; border-bottom: 2px solid var(--ink); padding-bottom: 20px; background: var(--doc-header-bg, transparent);{{ $designHeadPad }} }
+        header.doc-head.logo-align-right { flex-direction: row-reverse; }
+        header.doc-head.logo-align-right .org { text-align: left; }
+        header.doc-head.logo-align-center { flex-direction: column; align-items: center; text-align: center; }
+        header.doc-head.logo-align-center .org { text-align: center; }
         header.doc-head img { max-height: 72px; max-width: 240px; object-fit: contain; }
         .org { text-align: right; }
         .org .name { font-size: 20px; font-weight: 600; }
@@ -157,7 +200,7 @@
         section.block table tr.totals td { font-weight: 600; background: #F3F5F1; }
         .price-badge { border: 1px solid var(--line); border-left: 4px solid #9C3D2E; padding: 16px 20px; font-size: 16px; background: #fff; }
         .note { border-top: 1px solid var(--line); padding-top: 16px; color: var(--muted); font-size: 13px; margin-top: 40px; white-space: pre-line; }
-        footer.doc-foot { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; gap: 16px; }
+        footer.doc-foot { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; display: flex; justify-content: space-between; gap: 16px; background: var(--doc-footer-bg, transparent);{{ $designFootPad }} }
         a { color: inherit; }
         @media print {
             body { background: #fff; }
@@ -166,9 +209,10 @@
         }
     </style>
 </head>
-<body>
+{{-- Строка собирается только из валидированных VO-значений и route() — безопасно без экранирования (иначе &quot; ломает CSS). --}}
+<body{!! $designBgStyle !== '' ? ' style="'.$designBgStyle.'"' : '' !!}>
 <div class="sheet">
-    <header class="doc-head">
+    <header class="doc-head logo-align-{{ $design?->logoAlign ?? 'left' }}">
         @if(!empty($branding['large_logo']) && !empty($publicToken))
             <img src="{{ route('kp.logo', ['token' => $publicToken, 'kind' => 'large_logo']) }}" alt="{{ $branding['name'] ?? '' }}">
         @elseif(!empty($branding['large_logo']) && !empty($internalPreview ?? false))

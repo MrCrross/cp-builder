@@ -17,7 +17,18 @@
     import { Pagination } from '@/shared/ui/pagination';
     import { confirmDialog } from '@/shared/ui/confirm-dialog';
     import { Input } from '@/shared/ui/input';
-    import { formatMoney, type ProposalListItem, type ProposalStatus } from '@/shared/api';
+    import * as Select from '@/shared/ui/select';
+    import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
+    import ArrowUpDownIcon from '@lucide/svelte/icons/arrow-up-down';
+    import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
+    import {
+        formatMoney,
+        type ProposalIndexFilters,
+        type ProposalListItem,
+        type ProposalSortField,
+        type ProposalStatus,
+        type SortDirection,
+    } from '@/shared/api';
 
     interface PaginatedProposals {
         data: ProposalListItem[];
@@ -26,7 +37,7 @@
     }
 
     const proposals = $derived((page.props.proposals as PaginatedProposals) ?? { data: [], links: [] });
-    const filters = $derived(page.props.filters as { status?: string });
+    const filters = $derived((page.props.filters as ProposalIndexFilters) ?? {});
 
     const canMutate = $derived((page.props.auth?.permissions ?? []).includes('proposals.update'));
 
@@ -35,6 +46,55 @@
         issued: 'Выпущено',
         archived: 'Архив',
     };
+
+    const sortableFields: ProposalSortField[] = ['number', 'title', 'status', 'total', 'updated_at'];
+    const sort = $derived<ProposalSortField>(
+        sortableFields.includes(filters.sort as ProposalSortField) ? (filters.sort as ProposalSortField) : 'updated_at',
+    );
+    const sortDir = $derived<SortDirection>(filters.sort_dir === 'asc' ? 'asc' : 'desc');
+
+    // Селект не принимает пустое значение: «все статусы» ('') представлено 'all'.
+    let statusValue = $state('all');
+
+    $effect(() => {
+        statusValue = filters.status ? filters.status : 'all';
+    });
+
+    const hasActiveFilters = $derived(Boolean(filters.status || filters.search_product || filters.search_number));
+
+    function filterParams(): Record<string, string> {
+        const params: Record<string, string> = {};
+
+        if (filters.status) {
+            params.status = filters.status;
+        }
+        if (filters.search_product) {
+            params.search_product = filters.search_product;
+        }
+        if (filters.search_number) {
+            params.search_number = filters.search_number;
+        }
+
+        return params;
+    }
+
+    function applySort(field: ProposalSortField): void {
+        const nextDir: SortDirection = sort === field && sortDir === 'asc' ? 'desc' : 'asc';
+
+        router.get(
+            proposalsIndex.url(),
+            { ...filterParams(), sort: field, sort_dir: nextDir },
+            { preserveScroll: true },
+        );
+    }
+
+    function ariaSort(field: ProposalSortField): 'ascending' | 'descending' | undefined {
+        return sort === field ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined;
+    }
+
+    function formatUpdatedAt(iso: string | null): string {
+        return iso ? new Date(iso).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+    }
 
     async function removeProposal(item: ProposalListItem) {
         const ok = await confirmDialog({
@@ -95,27 +155,70 @@
         {/if}
     </div>
 
-    <Form {...proposalsIndex.form()} class="flex max-w-sm gap-2" options={{ preserveScroll: true }}>
+    <Form {...proposalsIndex.form()} class="flex flex-wrap items-center gap-2" options={{ preserveScroll: true }}>
         {#snippet children({ processing })}
-            <Input name="status" list="status-options" value={filters.status ?? ''} placeholder="Фильтр по статусу" />
-            <datalist id="status-options">
-                <option value="draft">Черновик</option>
-                <option value="issued">Выпущено</option>
-                <option value="archived">Архив</option>
-            </datalist>
+            <input type="hidden" name="status" value={statusValue === 'all' ? '' : statusValue} />
+            <Input
+                name="search_product"
+                value={filters.search_product ?? ''}
+                placeholder="Поиск по товару"
+                class="w-56"
+                data-test="filter-search-product"
+            />
+            <Input
+                name="search_number"
+                value={filters.search_number ?? ''}
+                placeholder="Номер КП"
+                class="w-40"
+                data-test="filter-search-number"
+            />
+            <Select.Root value={statusValue} onValueChange={(value) => (statusValue = value)}>
+                <Select.Trigger class="w-44" aria-label="Фильтр по статусу" data-test="filter-status">
+                    <Select.Value placeholder="Все статусы" />
+                </Select.Trigger>
+                <Select.Content>
+                    <Select.Item value="all" label="Все статусы">Все статусы</Select.Item>
+                    <Select.Item value="draft" label="Черновик">Черновик</Select.Item>
+                    <Select.Item value="issued" label="Выпущено">Выпущено</Select.Item>
+                    <Select.Item value="archived" label="Архив">Архив</Select.Item>
+                </Select.Content>
+            </Select.Root>
             <Button type="submit" variant="outline" disabled={processing}>Найти</Button>
         {/snippet}
     </Form>
+
+    {#snippet sortableTh(field: ProposalSortField, label: string, align: 'left' | 'right')}
+        <th class={['px-4 py-2 font-medium', align === 'right' && 'text-right']} aria-sort={ariaSort(field)}>
+            <button
+                type="button"
+                data-test={`sort-${field}`}
+                class="inline-flex items-center gap-1 whitespace-nowrap hover:text-foreground"
+                onclick={() => applySort(field)}
+            >
+                {label}
+                {#if sort === field}
+                    {#if sortDir === 'asc'}
+                        <ArrowUpIcon class="size-3.5" />
+                    {:else}
+                        <ArrowDownIcon class="size-3.5" />
+                    {/if}
+                {:else}
+                    <ArrowUpDownIcon class="size-3.5 opacity-40" />
+                {/if}
+            </button>
+        </th>
+    {/snippet}
 
     <div class="overflow-x-auto rounded-lg border border-line">
         <table class="w-full text-sm" data-test="proposals-table">
             <thead>
             <tr class="border-b border-line text-left text-muted-foreground">
-                <th class="px-4 py-2 font-medium">Номер</th>
-                <th class="px-4 py-2 font-medium">Название</th>
-                <th class="px-4 py-2 font-medium">Статус</th>
-                <th class="px-4 py-2 text-right font-medium">Сумма</th>
+                {@render sortableTh('number', 'Номер', 'left')}
+                {@render sortableTh('title', 'Название', 'left')}
+                {@render sortableTh('status', 'Статус', 'left')}
+                {@render sortableTh('total', 'Сумма', 'right')}
                 <th class="px-4 py-2 font-medium">Версии</th>
+                {@render sortableTh('updated_at', 'Обновлено', 'left')}
                 <th class="px-4 py-2 text-right font-medium">Действия</th>
             </tr>
             </thead>
@@ -143,6 +246,7 @@
                         {/if}
                     </td>
                     <td class="px-4 py-2 tabular-nums">{item.versions_count}</td>
+                    <td class="whitespace-nowrap px-4 py-2 text-muted-foreground">{formatUpdatedAt(item.updated_at)}</td>
                     <td class="px-4 py-2 text-right">
                         {#if canMutate}
                             <div class="flex justify-end gap-2">
@@ -167,7 +271,11 @@
                     </td>
                 </tr>
             {:else}
-                <tr><td colspan="6" class="px-4 py-8 text-center text-muted-foreground">Пока нет документов</td></tr>
+                <tr>
+                    <td colspan="7" class="px-4 py-8 text-center text-muted-foreground">
+                        {hasActiveFilters ? 'Ничего не найдено. Попробуйте изменить фильтры.' : 'Пока нет документов'}
+                    </td>
+                </tr>
             {/each}
             </tbody>
         </table>

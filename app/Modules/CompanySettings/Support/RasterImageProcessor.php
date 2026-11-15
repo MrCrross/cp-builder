@@ -26,15 +26,19 @@ final class RasterImageProcessor
     ];
 
     /**
+     * @param  int|null  $minDimension  null — без нижнего порога (фоны КП,
+     *                                  мелкий паттерн допустим); по умолчанию
+     *                                  правило логотипов 32×32.
+     * @param  string  $field  ключ ошибок валидации (logo/background).
      * @return array{binary: string, mime: string, extension: string, width: int, height: int}
      *
      * @throws ValidationException
      */
-    public static function process(string $content, int $maxBytes): array
+    public static function process(string $content, int $maxBytes, ?int $minDimension = self::MIN_DIMENSION, string $field = 'logo'): array
     {
         if (strlen($content) === 0 || strlen($content) > $maxBytes) {
             throw ValidationException::withMessages([
-                'logo' => [__('validation.branding.size', ['max' => (int) ($maxBytes / 1024)])],
+                $field => [__('validation.branding.size', ['max' => (int) ($maxBytes / 1024)])],
             ]);
         }
 
@@ -42,7 +46,7 @@ final class RasterImageProcessor
 
         if ($mime === null) {
             throw ValidationException::withMessages([
-                'logo' => [__('validation.branding.format')],
+                $field => [__('validation.branding.format')],
             ]);
         }
 
@@ -50,29 +54,29 @@ final class RasterImageProcessor
 
         if ($size === false) {
             throw ValidationException::withMessages([
-                'logo' => [__('validation.branding.corrupt')],
+                $field => [__('validation.branding.corrupt')],
             ]);
         }
 
         [$width, $height] = $size;
 
-        if ($width < self::MIN_DIMENSION || $height < self::MIN_DIMENSION) {
+        if ($minDimension !== null && ($width < $minDimension || $height < $minDimension)) {
             throw ValidationException::withMessages([
-                'logo' => [__('validation.branding.too_small', ['min' => self::MIN_DIMENSION])],
+                $field => [__('validation.branding.too_small', ['min' => $minDimension])],
             ]);
         }
 
         if ($width > self::MAX_DIMENSION || $height > self::MAX_DIMENSION || $width * $height > self::PIXEL_BUDGET) {
             throw ValidationException::withMessages([
-                'logo' => [__('validation.branding.too_large', ['max' => self::MAX_DIMENSION])],
+                $field => [__('validation.branding.too_large', ['max' => self::MAX_DIMENSION])],
             ]);
         }
 
         $decoded = imagecreatefromstring($content);
 
-        if ($decoded === false) {
+        if ($decoded === false || $width < 1 || $height < 1) {
             throw ValidationException::withMessages([
-                'logo' => [__('validation.branding.corrupt')],
+                $field => [__('validation.branding.corrupt')],
             ]);
         }
 
@@ -97,7 +101,7 @@ final class RasterImageProcessor
 
         if ($binary === null || $binary === '') {
             throw ValidationException::withMessages([
-                'logo' => [__('validation.branding.corrupt')],
+                $field => [__('validation.branding.corrupt')],
             ]);
         }
 

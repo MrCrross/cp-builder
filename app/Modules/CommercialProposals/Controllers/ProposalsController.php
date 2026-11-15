@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Modules\CommercialProposals\Actions\ArchiveProposalAction;
 use App\Modules\CommercialProposals\Actions\CreateDraftProposalAction;
 use App\Modules\CommercialProposals\Actions\CreateNewDraftFromIssuedAction;
+use App\Modules\CommercialProposals\Actions\DeleteDesignBackgroundAction;
 use App\Modules\CommercialProposals\Actions\DeleteDraftProposalAction;
 use App\Modules\CommercialProposals\Actions\DraftCatalogDiffAction;
 use App\Modules\CommercialProposals\Actions\ForkBranchAction;
@@ -16,6 +17,8 @@ use App\Modules\CommercialProposals\Actions\RefreshDraftItemsFromCatalogAction;
 use App\Modules\CommercialProposals\Actions\RestoreProposalAction;
 use App\Modules\CommercialProposals\Actions\RotatePublicLinkAction;
 use App\Modules\CommercialProposals\Actions\SaveDraftAction;
+use App\Modules\CommercialProposals\Actions\UploadDesignBackgroundAction;
+use App\Modules\CommercialProposals\Domain\ValueObjects\DesignSettings;
 use App\Modules\CommercialProposals\Models\Proposal;
 use App\Modules\CommercialProposals\Models\ProposalBranch;
 use App\Modules\CommercialProposals\Models\ProposalTemplate;
@@ -25,6 +28,7 @@ use App\Modules\Projects\Models\Project;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
@@ -42,19 +46,67 @@ class ProposalsController extends Controller
     {
         Gate::authorize('viewAny', Proposal::class);
 
+        /** @var array{search_product?: ?string, search_number?: ?string, sort?: ?string, sort_dir?: ?string} $validated */
+        $validated = $request->validate([
+            'search_product' => ['nullable', 'string', 'max:120'],
+            'search_number' => ['nullable', 'string', 'max:60'],
+            'sort' => ['nullable', 'string', 'max:20'],
+            'sort_dir' => ['nullable', 'string', 'max:4'],
+        ]);
+
         $status = $request->query('status');
 
+        // Название/сумма для сортировки живут в текущей версии main-ветки —
+        // join 1:1 (строки не размножаются). select сужен до proposals.*, чтобы
+        // одноимённые колонки join'ов не перекрывали атрибуты модели.
         $query = Proposal::query()
+            ->select('proposals.*')
+            ->leftJoin('proposal_branches', function ($join): void {
+                $join->on('proposal_branches.proposal_id', '=', 'proposals.id')
+                    ->where('proposal_branches.is_main', true);
+            })
+            ->leftJoin('proposal_versions', 'proposal_versions.id', '=', 'proposal_branches.current_version_id')
             ->with('mainBranch.currentVersion:id,title,total_min,total_max,issued_at')
             ->withCount('versions')
             ->withExists(['versions as has_draft' => fn ($q) => $q->where('state', 'draft')]);
 
         if (is_string($status) && $status !== '') {
-            $query->where('status', $status);
+            $query->where('proposals.status', $status);
         }
 
+        if (! empty($validated['search_number'])) {
+            $query->where('proposals.number', 'like', '%'.$validated['search_number'].'%');
+        }
+
+        if (! empty($validated['search_product'])) {
+            $product = $validated['search_product'];
+
+            // По всем версиям КП (draft и issued): whereExists сам дедуплицирует.
+            $query->whereExists(function ($q) use ($product): void {
+                $q->selectRaw('1')
+                    ->from('proposal_versions')
+                    ->join('proposal_items', 'proposal_items.version_id', '=', 'proposal_versions.id')
+                    ->whereColumn('proposal_versions.proposal_id', 'proposals.id')
+                    ->where('proposal_items.name', 'like', "%{$product}%");
+            });
+        }
+
+        $sortDir = ($validated['sort_dir'] ?? null) === 'asc' ? 'asc' : 'desc';
+
+        $sortColumn = match ($validated['sort'] ?? null) {
+            'number' => 'proposals.number',
+            'title' => 'proposal_versions.title',
+            'status' => 'proposals.status',
+            'total' => 'proposal_versions.total_min',
+            default => 'proposals.updated_at',
+        };
+
+        $query
+            ->orderBy($sortColumn, $sortDir)
+            // Детерминированный порядок при равных значениях сортировки.
+            ->orderBy('proposals.id', $sortDir);
+
         $proposals = $query
-            ->orderByDesc('updated_at')
             ->paginate(20)
             ->withQueryString()
             ->through(function (Proposal $proposal): array {
@@ -75,7 +127,13 @@ class ProposalsController extends Controller
 
         return Inertia::render('proposals-index/ProposalsIndexPage', [
             'proposals' => $proposals,
-            'filters' => ['status' => $request->query('status')],
+            'filters' => [
+                'status' => $request->query('status'),
+                'search_product' => $validated['search_product'] ?? null,
+                'search_number' => $validated['search_number'] ?? null,
+                'sort' => $validated['sort'] ?? null,
+                'sort_dir' => $validated['sort_dir'] ?? null,
+            ],
         ]);
     }
 
@@ -277,6 +335,65 @@ class ProposalsController extends Controller
     }
 
     /**
+     * Фоновое изображение оформления черновика: загрузка/замена. Файл —
+     * multipart 'background', путь фиксируется в design черновика.
+     */
+    public function uploadDesignBackground(Request $request, Proposal $proposal, UploadDesignBackgroundAction $action): JsonResponse
+    {
+        Gate::authorize('update', $proposal);
+
+        /** @var array{background: UploadedFile, branch_id?: ?int} $validated */
+        $validated = $request->validate([
+            'background' => ['required', 'file', 'max:2048'],
+            'branch_id' => ['nullable', 'integer'],
+        ]);
+
+        $settings = $action->execute($proposal, $validated['branch_id'] ?? null, $validated['background']);
+
+        // JSON вместо redirect: ответ подмешивается в локальное состояние
+        // панели — Inertia-визит сбросил бы несохранённую форму редактора.
+        return response()->json(['design' => $settings->toArray()]);
+    }
+
+    public function deleteDesignBackground(Request $request, Proposal $proposal, DeleteDesignBackgroundAction $action): JsonResponse
+    {
+        Gate::authorize('update', $proposal);
+
+        /** @var array{branch_id?: ?int} $validated */
+        $validated = $request->validate(['branch_id' => ['nullable', 'integer']]);
+
+        $settings = $action->execute($proposal, $validated['branch_id'] ?? null);
+
+        return response()->json(['design' => $settings->toArray()]);
+    }
+
+    /**
+     * Фон оформления для внутреннего preview: файл из design активной
+     * версии через авторизованный маршрут (паттерн previewLogo, §9.4).
+     */
+    public function previewDesignImage(Request $request, Proposal $proposal): BaseResponse
+    {
+        Gate::authorize('view', $proposal);
+
+        $branch = $this->resolveBranchFromQuery($proposal, $request);
+
+        $version = $branch?->versions()->where('state', 'draft')->first()
+            ?? $branch?->currentVersion()->first();
+
+        $settings = DesignSettings::tryFrom($version?->design);
+
+        if ($settings === null || $settings->backgroundPath === null
+            || ! Storage::disk('local')->exists($settings->backgroundPath)
+        ) {
+            throw new NotFoundHttpException;
+        }
+
+        return Storage::disk('local')->response($settings->backgroundPath, null, [
+            'Cache-Control' => 'private, max-age=300',
+        ]);
+    }
+
+    /**
      * Логотип для внутреннего preview: тот же файл из снапшота версии,
      * но через авторизованный маршрут — без раскрытия публичного токена.
      */
@@ -398,6 +515,9 @@ class ProposalsController extends Controller
             'preview_url' => $activeBranch !== null
                 ? route('proposals.preview', ['proposal' => $proposal, 'branch' => $activeBranch->name])
                 : null,
+            'design_image_url' => $activeBranch !== null
+                ? route('proposals.preview.design-image', ['proposal' => $proposal, 'branch' => $activeBranch->name])
+                : null,
             'active_branch' => $activeBranch?->name,
             'branches' => $proposal->branches->map(fn (ProposalBranch $branch): array => [
                 'id' => $branch->id,
@@ -444,11 +564,13 @@ class ProposalsController extends Controller
                 'note' => $draft->note,
                 'total_min' => $draft->total_min,
                 'total_max' => $draft->total_max,
+                'design' => $draft->design,
                 'items' => $draft->items->map(fn ($item) => [
                     'catalog_item_id' => $item->catalog_item_id,
                     'name' => $item->name,
                     'description' => $item->description,
                     'unit' => $item->unit,
+                    'image' => $item->image,
                     'quantity_min' => $item->quantity_min,
                     'quantity_max' => $item->quantity_max,
                     'unit_price' => $item->unit_price,

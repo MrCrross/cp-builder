@@ -6,6 +6,7 @@ use App\Modules\CommercialProposals\Domain\Enums\SectionType;
 use App\Modules\CommercialProposals\Domain\Enums\VersionState;
 use App\Modules\CommercialProposals\Domain\Services\ItemRowsBuilder;
 use App\Modules\CommercialProposals\Domain\Services\SectionPayloadValidator;
+use App\Modules\CommercialProposals\Domain\ValueObjects\DesignSettings;
 use App\Modules\CommercialProposals\Domain\ValueObjects\Money;
 use App\Modules\CommercialProposals\Models\Proposal;
 use App\Modules\CommercialProposals\Models\ProposalVersion;
@@ -40,7 +41,7 @@ final class SaveDraftAction
     ) {}
 
     /**
-     * @param  array{title: string, subtitle?: ?string, client_name?: ?string, client_contact?: ?string, manager_name?: ?string, manager_email?: ?string, manager_phone?: ?string, note?: ?string, project_id?: ?int, branch_id?: ?int, items?: list<ItemInput>, sections?: list<SectionInput>, lock_version: int}  $data
+     * @param  array{title: string, subtitle?: ?string, client_name?: ?string, client_contact?: ?string, manager_name?: ?string, manager_email?: ?string, manager_phone?: ?string, note?: ?string, project_id?: ?int, branch_id?: ?int, items?: list<ItemInput>, sections?: list<SectionInput>, design?: ?array<string, mixed>, lock_version: int}  $data
      */
     public function execute(Proposal $proposal, array $data): ProposalVersion
     {
@@ -118,6 +119,23 @@ final class SaveDraftAction
 
             $totals = $this->totals($countedRows);
 
+            // Дизайн принимаем только валидированным (FormRequest) и снова
+            // каноникализируем через VO: лишние ключи отбрасываются, путь
+            // фона проверяется на префикс каталога загрузок. Ключ не пришёл —
+            // прежний дизайн черновика не трогаем.
+            $design = $version->design;
+            if (array_key_exists('design', $data)) {
+                $rawDesign = $data['design'] ?? [];
+                $background = $rawDesign['background_image'] ?? null;
+                $backgroundPath = is_array($background) ? ($background['path'] ?? null) : null;
+                if ($backgroundPath !== null
+                    && ! DesignSettings::isValidBackgroundPath($backgroundPath)
+                ) {
+                    throw new UnprocessableEntityHttpException('Недопустимый путь фонового изображения.');
+                }
+                $design = DesignSettings::tryFrom($rawDesign)?->toArray() ?? [];
+            }
+
             $version->fill([
                 'title' => $data['title'],
                 'subtitle' => $data['subtitle'] ?? null,
@@ -130,6 +148,7 @@ final class SaveDraftAction
                 'total_min' => $totals['min']->toDecimalString(),
                 'total_max' => $totals['max']->toDecimalString(),
                 'branding_snapshot' => app(BrandingSnapshotPort::class)->current()->toArray(),
+                'design' => $design === [] ? null : $design,
                 'lock_version' => $version->lock_version + 1,
             ]);
             $version->save();
