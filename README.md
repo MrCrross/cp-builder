@@ -1,104 +1,45 @@
-# cp-builder
+# CP Builder
 
-Конструктор коммерческих предложений: white-label аналог legacy `kp-constructor-ff`.
-Модульный монолит: Laravel 13 + PHP 8.5, Inertia 3 + Svelte 5 + TypeScript 6,
-PostgreSQL 18 (также sessions/cache/queue), Caddy, Docker Compose.
+White-label конструктор коммерческих предложений: от черновика и каталога товаров до брендированного публичного документа и статистики просмотров.
 
-Архитектурные решения — в [docs/implementation-plan.md](docs/implementation-plan.md)
-и [docs/adr/](docs/adr/). Реестр прямых зависимостей — [docs/dependencies.md](docs/dependencies.md).
+![Редактор коммерческого предложения с предпросмотром](.github/images/proposal-editor.png)
 
-## Требования
+## Возможности
 
-- Docker с Compose v2 (на Windows — Docker Desktop / WSL2 backend)
-- Node.js и PHP на host **не нужны** — всё выполняется в контейнерах
+- Редактор КП, версии и ветки, публичные ссылки, предпросмотр и печать A4.
+- Проекты, шаблоны, номенклатура и перенос позиций в документ с серверным расчётом сумм.
+- Потоковый импорт CommerceML 3.1 и YML с предпросмотром изменений.
+- Брендинг организации, роли пользователей, аудит действий и статистика просмотров.
+- Неизменяемость выпущенных версий и безопасный рендер публичного документа.
 
-## Быстрый старт (dev)
+## Стек
 
-```bash
-cp .env.example .env          # задать DB_PASSWORD и, при желании, APP_KEY
-# APP_KEY (если пустой):
-docker compose run --rm web php artisan key:generate
+- **Backend:** Laravel 13, PHP 8.5, PostgreSQL 18.
+- **Frontend:** Inertia 3, Svelte 5 (не Vue), TypeScript 6, Vite Plus, Tailwind CSS 4.
+- **Инфраструктура:** Docker Compose, Caddy, Mailpit для локальной почты.
 
-docker compose up --build     # db + migrate + web + caddy + vite + mailpit
-```
+## Быстрый старт
 
-Открыть:
-
-- приложение — http://localhost (Caddy)
-- Vite dev server — http://localhost:5173
-- Mailpit (почта) — http://localhost:8025
-
-Первая миграция и сидеры выполняются сервисом `migrate` автоматически
-(`BaselineSeeder` — роли/permissions, `SyntheticDemoSeeder` — demo-пользователи,
-только не-production окружения).
-
-### Demo-пользователи (только dev/staging, пароль одинаковый)
-
-| Роль | Email | Пароль |
-|---|---|---|
-| administrator | admin@example.test | password123 |
-| manager | manager@example.test | password123 |
-| viewer | viewer@example.test | password123 |
-
-## Возможности (этап 3, white-label и MVP КП)
-
-- **Конструктор КП** (`/proposals`): черновик → выпуск → новая версия → архив.
-  Номер `KP-YYYY-NNNNN` присваивается при первом выпуске; публичный URL
-  показывается один раз, при утрате — замена ссылки (rotation).
-- **Публичный документ** `/kp/{token}`: только выпущенные версии, строгий
-  allowlist-рендер контента (XSS-safe), печать A4, логотипы из снимка версии.
-- **Брендинг** (`/settings/branding`, только administrator): название, сайт,
-  слоган, юридическое имя, город, два логотипа (PNG/JPEG/WebP до 2 МБ,
-  повторное кодирование через GD).
-- **Шаблоны КП** (`/templates`): заголовки и стартовые блоки для новых документов.
-- Деньги: RUB, целые копейки, округление half-up на строку через bcmath;
-  итоги считает только сервер.
-- Неизменяемость выпущенных версий — на application-уровне и PostgreSQL trigger.
-
-### Первый администратор (production)
-
-Публичных seed-паролей нет: первый администратор создаётся интерактивной
-командой, остальные пользователи — админкой (`/admin/users`) с одноразовой
-ссылкой установки пароля через почту:
+Нужен только Docker с Compose v2; PHP и Node.js на host-машине не требуются.
 
 ```bash
-docker compose exec web php artisan admin:create
+cp .env.example .env
+# В .env обязательно задайте DB_PASSWORD.
+docker compose run --rm --no-deps web php artisan key:generate
+docker compose up --build
 ```
 
-## Команды
+При первом запуске автоматически выполняются миграции и создаются демо-пользователи.
 
-Все команды выполняются внутри контейнера:
+- Приложение: http://localhost
+- Вход менеджером: `manager@example.test` / `password123`
+- Локальная почта Mailpit: http://localhost:8025
+
+## Проверки
 
 ```bash
-# Artisan / консоль
-docker compose exec web php artisan <command>
-
-# Backend: тесты, стиль, статанализ (Pest, Pint, PHPStan)
-docker compose exec web php artisan test
-docker compose exec web vendor/bin/pint --test
-docker compose exec web vendor/bin/phpstan analyse
-
-# Frontend (в сервисе vite)
-docker compose exec vite npx vp check        # fmt + lint + types
-docker compose exec vite npm run types:check # svelte-check
-docker compose exec vite npm run test        # unit-тесты (vp test)
-docker compose exec vite npm run build       # production build
+docker compose exec vite npx vp check
+docker compose exec vite npm run types:check
 ```
 
-## Production
-
-```bash
-docker compose -f compose.yaml -f compose.prod.yaml config --quiet   # валидация
-docker compose -f compose.yaml -f compose.prod.yaml up -d            # запуск
-```
-
-Production-контур предполагает образ из registry: `CP_BUILDER_IMAGE=<registry>/cp-builder:<tag>`.
-Миграции — сервис `migrate` (one-shot), приложение не стартует без успешных миграций.
-Бэкап/restore и runbook — в docs (план §15.3–15.4).
-
-## Структура
-
-- `app/Modules/*` — доменные модули (Identity, CompanySettings, Projects, Catalog, CommercialProposals, AuditLog) со своими ServiceProviders
-- `resources/js/src` — FSD: `app` (shell/layouts), `pages`, `shared` (`ui`, `lib`, `api`)
-- `resources/js/{routes,actions,wayfinder}` — генерируются wayfinder (не коммитятся)
-- `compose.yaml` — канонический стек; `compose.override.yaml` — dev; `compose.prod.yaml` — production
+Backend-тесты Pest, Pint и PHPStan, frontend-проверки и PostgreSQL-миграции запускаются в GitHub Actions. Прямые зависимости перечислены в [docs/dependencies.md](docs/dependencies.md).
